@@ -14,6 +14,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const VX = 470, VY = 900, EYE = 1.45, FOCAL = 1500;
 const NIPPLE_VERTS = [3169, 5194];
 const LINKS = 15;
+const DANCES = ['Bubble_Dance', 'Cherish_Pop_Dance', 'Arm_Circle_Shuffle'];
 
 export async function createHero(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
@@ -67,13 +68,13 @@ export async function createHero(canvas) {
   const mixer = new THREE.AnimationMixer(gltf.scene), act = {};
   for (const c of gltf.animations) {
     for (const t of c.tracks) if (/Hips\.position/.test(t.name)) {
-      const v = t.values, x0 = v[0], z0 = v[2], keep = c.name === 'Cherish_Pop_Dance' ? 0.35 : c.name === 'Dead' ? 0.5 : 0;
+      const v = t.values, x0 = v[0], z0 = v[2], keep = DANCES.includes(c.name) && c.name !== 'Bubble_Dance' ? 0.35 : c.name === 'Dead' ? 0.5 : 0;
       for (let i = 0; i < v.length; i += 3) { v[i] = (v[i] - x0) * keep; v[i + 2] = (v[i + 2] - z0) * keep; }
     }
     act[c.name] = mixer.clipAction(c);
   }
   act.Dead.setLoop(THREE.LoopOnce); act.Dead.clampWhenFinished = true;
-  const weights = { Running: 0, Walking: 1, Cherish_Pop_Dance: 0, Dead: 0, Bubble_Dance: 0 };
+  const weights = { Running: 0, Walking: 1, Cherish_Pop_Dance: 0, Dead: 0, Bubble_Dance: 0, Arm_Circle_Shuffle: 0 };
   for (const k in weights) { act[k].play(); act[k].setEffectiveWeight(weights[k]); }
 
   // ---- bucket
@@ -151,8 +152,18 @@ export async function createHero(canvas) {
   function toLoft(v) { return { x: VX + FOCAL * v.x / -v.z, y: VY - FOCAL * (v.y - EYE) / -v.z, k: FOCAL / -v.z }; }
 
   const tip = { x: 0, v: 0, y: 0, w: 0 };
-  const S = { yaw: 0, hold: 1, drop: 0, tilt: 0, sway: 0, swayV: 0, lastVx: 0, dance: 'Cherish_Pop_Dance' };
+  const S = { yaw: 0, hold: 1, drop: 0, tilt: 0, sway: 0, swayV: 0, lastVx: 0, dance: '', bag: [] };
+  // Random order, but every dance gets a turn before any repeats, and never the same one twice running.
+  function nextDance() {
+    if (!S.bag.length) {
+      S.bag = [...DANCES];
+      for (let i = S.bag.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [S.bag[i], S.bag[j]] = [S.bag[j], S.bag[i]]; }
+      if (S.bag[S.bag.length - 1] === S.dance) S.bag.unshift(S.bag.pop());
+    }
+    return S.bag.pop();
+  }
   const api = {
+    get dance() { return S.dance; },
     draw: true, rim: { x: 0, y: 0, r: 60 }, chest: { x: 0, y: 0 }, clampAt: [{ x: 0, y: 0 }, { x: 0, y: 0 }], scale: 1,
     resize(w, h, dpr, view) {
       renderer.setPixelRatio(dpr); renderer.setSize(w, h, false);
@@ -163,7 +174,7 @@ export async function createHero(canvas) {
     pose(mode) {
       S.mode = mode;
       if (mode === 'dead') act.Dead.reset().play();
-      if (mode === 'dance') { S.dance = S.dance === 'Bubble_Dance' ? 'Cherish_Pop_Dance' : 'Bubble_Dance'; act[S.dance].reset().play(); }
+      if (mode === 'dance') { S.dance = nextDance(); act[S.dance].reset().play(); }
     },
     // st: px, py feet position; vx, vy speed (px/s); fill 0..1; tight 0..1; ow 0..1 pain flash; dump 0..1 toss progress; stun
     update(dt, time, st) {
@@ -177,7 +188,7 @@ export async function createHero(canvas) {
       S.yaw += (wantYaw - S.yaw) * Math.min(1, dt * 11);
       root.rotation.y = S.yaw;
 
-      const goal = { Running: 0, Walking: 0, Cherish_Pop_Dance: 0, Dead: 0, Bubble_Dance: 0 };
+      const goal = { Running: 0, Walking: 0, Cherish_Pop_Dance: 0, Dead: 0, Bubble_Dance: 0, Arm_Circle_Shuffle: 0 };
       if (mode === 'dead') goal.Dead = 1; else if (mode === 'dance') goal[S.dance] = 1;
       else { goal.Running = run; goal.Walking = 1 - run; }
       const f = Math.min(1, dt * (mode === 'dead' ? 16 : 10));
