@@ -55,7 +55,7 @@ export async function createHero(canvas) {
     // The hand's own frame in the bind pose: finger direction and palm-side normal.
     const h = p(a.hand), f = p(bone(side + 'HandMiddle1')).sub(h).normalize();
     const across = p(bone(side + 'HandIndex1')).sub(p(bone(side + 'HandPinky1'))).normalize();
-    const n = V().crossVectors(f, across).multiplyScalar(a.sx).normalize(); // points out of the back of the hand
+    const n = V().crossVectors(across, f).multiplyScalar(a.sx).normalize(); // points out of the back of the hand
     const m = new THREE.Matrix4().makeBasis(f, V().crossVectors(n, f).normalize(), n);
     a.grip = Q().setFromRotationMatrix(m).invert().multiply(a.hand.getWorldQuaternion(Q()));
     return a;
