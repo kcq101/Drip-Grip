@@ -2,6 +2,7 @@
 // Everything outside this file works in "loft pixels", the coordinates of loft.jpg (941 x 1672).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { makeHat, wearHat } from './hat.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -46,6 +47,7 @@ export async function createHero(canvas) {
   const bone = n => skin.skeleton.bones.find(b => b.name.endsWith(n));
   const hips = bone('Hips'), chest = bone('Spine2'), spine = bone('Spine1'), head = bone('Head');
   root.updateMatrixWorld(true);
+  const hat = makeHat(1); wearHat(hat, head);
   const chestBindInv = chest.getWorldQuaternion(Q()).invert();
 
   const arms = ['Left', 'Right'].map(side => {
@@ -148,6 +150,7 @@ export async function createHero(canvas) {
   }
   function toLoft(v) { return { x: VX + FOCAL * v.x / -v.z, y: VY - FOCAL * (v.y - EYE) / -v.z, k: FOCAL / -v.z }; }
 
+  const tip = { x: 0, v: 0, y: 0, w: 0 };
   const S = { yaw: 0, hold: 1, drop: 0, tilt: 0, sway: 0, swayV: 0, lastVx: 0, dance: 'Cherish_Pop_Dance' };
   const api = {
     draw: true, rim: { x: 0, y: 0, r: 60 }, chest: { x: 0, y: 0 }, clampAt: [{ x: 0, y: 0 }, { x: 0, y: 0 }], scale: 1,
@@ -256,6 +259,11 @@ export async function createHero(canvas) {
         mat.compose(a2.addVectors(A, B).multiplyScalar(0.5), q1, sc.set(Math.max(0.7, L / 0.0235), s, s)); chain.setMatrixAt(i, mat);
       }
       chain.instanceMatrix.needsUpdate = true;
+      // the hat's tip trails behind when he turns or runs, on a loose spring
+      const h2 = Math.min(dt, 0.033), dvx = st.vx * 0.00009 - S.yaw * 0.012;
+      tip.v += ((-dvx - tip.x) * 120 - tip.v * 7) * h2; tip.x = clamp(tip.x + tip.v * h2, -0.06, 0.05);
+      tip.w += ((Math.sin(time * 15) * 0.012 * run + st.ow * 0.03 - tip.y) * 160 - tip.w * 9) * h2; tip.y = clamp(tip.y + tip.w * h2, -0.015, 0.04);
+      hat.userData.swing(tip.x, tip.y, Math.abs(tip.x) * -0.3);
       const c = toLoft(chest.getWorldPosition(a1)); api.chest.x = c.x; api.chest.y = c.y;
       if (api.draw) renderer.render(scene, camera);
     },

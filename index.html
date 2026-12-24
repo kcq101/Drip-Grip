@@ -10,7 +10,7 @@
 <meta property="og:description" content="His roof leaks. Every drip that hits the floor tightens the clamps.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://kcq101.github.io/Drip-Grip/">
-<meta property="og:image" content="https://kcq101.github.io/Drip-Grip/thumb.jpg?v=2">
+<meta property="og:image" content="https://kcq101.github.io/Drip-Grip/thumb.jpg?v=3">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
@@ -96,6 +96,7 @@ button:focus-visible{outline:3px solid var(--water);outline-offset:3px}
 .stats{display:flex;gap:22px;justify-content:center}
 .stats div{display:grid;font-size:14px}.stats .num{font-size:28px;color:var(--copper)}
 .acts{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+#sound,#song{font-size:14px;padding:8px 12px}
 #load{font-weight:700}
 </style>
 <section id="title" class="card">
@@ -111,9 +112,10 @@ button:focus-visible{outline:3px solid var(--water);outline-offset:3px}
   <h2 id="pTitle"></h2>
   <p id="pText"></p>
   <div class="stats" id="stats"><div><span class="num" id="sScore">0</span>score</div><div><span class="num" id="sCaught">0</span>caught</div><div><span class="num" id="sStreak">0</span>best streak</div></div>
+  <div class="acts"><button class="sub" id="sound">Sound: on</button><button class="sub" id="song"></button></div>
   <div class="gap"></div>
   <button class="go" id="pGo"></button>
-  <div class="acts"><button class="sub" id="pAlt"></button><button class="sub" id="sound">Sound: on</button><button class="sub" id="song"></button></div>
+  <div class="acts"><button class="sub" id="pAlt"></button></div>
 </section>
 </main>
 <script src="assets/character.js"></script>

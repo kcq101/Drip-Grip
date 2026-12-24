@@ -24,6 +24,7 @@ To play on a phone, host the folder on any static host, such as GitHub Pages.
 | `index.html` | Page, top bars, title and end screens |
 | `game.js` | Rules, levels, touch controls, 2D drawing. Difficulty is in `TUNE` and `nightRules` at the top |
 | `hero.js` | 3D character, bucket, clamps and chain (Three.js) |
+| `hat.js` | His Santa hat |
 | `sounds.js` | Synthesised sound effects and music |
 | `assets/character.js` | Character model and animations (GLB as base64) |
 | `assets/*.jpg` | Loft background and character textures |
