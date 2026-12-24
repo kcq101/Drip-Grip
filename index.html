@@ -96,6 +96,7 @@ button:focus-visible{outline:3px solid var(--water);outline-offset:3px}
 .stats{display:flex;gap:22px;justify-content:center}
 .stats div{display:grid;font-size:14px}.stats .num{font-size:28px;color:var(--copper)}
 .acts{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+#panel #slogan{font:700 clamp(23px,7vw,30px)/1.12 "Times New Roman",Times,"Noto Serif",serif;text-transform:uppercase;letter-spacing:.02em;color:#fff;max-width:none;margin:4px 0}
 #sound,#song{font-size:14px;padding:8px 12px}
 #load{font-weight:700}
 </style>
@@ -110,6 +111,7 @@ button:focus-visible{outline:3px solid var(--water);outline-offset:3px}
 </section>
 <section id="panel" class="card" hidden>
   <h2 id="pTitle"></h2>
+  <p id="slogan" hidden>Make nipple clamps<br>great again</p>
   <p id="pText"></p>
   <div class="stats" id="stats"><div><span class="num" id="sScore">0</span>score</div><div><span class="num" id="sCaught">0</span>caught</div><div><span class="num" id="sStreak">0</span>best streak</div></div>
   <div class="acts"><button class="sub" id="sound">Sound: on</button><button class="sub" id="song"></button></div>

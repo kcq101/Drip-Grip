@@ -100,7 +100,7 @@ function endNight(won) {
 }
 function showPanel(kind) {
   const won = kind === 'win', paused = kind === 'pause';
-  $('hud').hidden = true; $('panel').hidden = false; $('stats').hidden = paused;
+  $('hud').hidden = true; $('panel').hidden = false; $('stats').hidden = paused; $('slogan').hidden = kind !== 'lose';
   $('pTitle').textContent = paused ? 'Paused' : won ? `Night ${night} survived` : 'The clamps win';
   $('pText').textContent = paused ? 'The roof is waiting.' : won ? `Night ${night + 1}: ${NIGHT_NOTES[Math.min(night, NIGHT_NOTES.length - 1)]}` : `He made it to night ${night}. Best score so far: ${store.score}.`;
   $('sScore').textContent = score; $('sCaught').textContent = caught; $('sStreak').textContent = bestStreak;
