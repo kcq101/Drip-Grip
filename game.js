@@ -59,7 +59,7 @@ addEventListener('resize', layout);
 // ---------------------------------------------------------------- state
 const DUMP = { x: 505, y: 1300 }, PANE = { x: 357, y: 790 };
 const FLOOR_BACK = 1285, FLOOR_FRONT = 1565;
-const st = { px: 470, py: 1440, vx: 0, vy: 0, fill: 0, tight: 0, ow: 0, dump: 0, stun: 0 };
+const st = { px: 470, py: 1440, vx: 0, vy: 0, fill: 0, tight: 0, ow: 0, thrill: 0, dump: 0, stun: 0 };
 let mode = 'loading', night = 1, rules = nightRules(1), tx = 470, ty = 1440, clock = 0, left = 30;
 let score = 0, nightStart = 0, caught = 0, streak = 0, bestStreak = 0, tightStart = 0;
 let nextDrip = 0, nextChunk = 0, lastX = 470, warnedFull = false, dumped = false, muted = false, endWait = 0;
@@ -95,7 +95,7 @@ function endNight(won) {
   if (won) {
     score += Math.round(100 * night + (100 - st.tight) * 2); store.score = Math.max(store.score, score); store.night = Math.max(store.night, night + 1);
     hero.pose('dance'); snd.play('win'); st.ow = 0;
-  } else { hero.pose('dead'); st.tight = 100; st.fill = 0; st.dump = 0; snd.stopMusic(); snd.play('yowch', 1); snd.play('lose'); buzz([80, 40, 200]); }
+  } else { hero.pose('dead'); st.tight = 100; st.fill = 0; st.dump = 0; snd.stopMusic(); snd.play('yelp', 'Yowch!', 1, false); snd.play('lose'); buzz([80, 40, 200]); }
   save(); hud();
 }
 function showPanel(kind) {
@@ -143,12 +143,18 @@ addEventListener('keydown', e => { keys[e.key] = 1; if (e.key === 'Escape') paus
 addEventListener('keyup', e => { keys[e.key] = 0; });
 
 // ---------------------------------------------------------------- rules of play
+const YELPS = ['Ow!', 'Gah!', 'Yeow!', 'Yowch!'];
+let thrilled = true; // flips on every yelp, so the first one is pain
 function tighten(by, x, y, word) {
   streak = 0; st.tight = Math.min(100, st.tight + by); st.ow = Math.max(st.ow, by > 5 ? 1 : 0.6);
-  snd.play('ratchet'); if (by > 5 || Math.random() < 0.5) snd.play('yowch', st.tight / 100);
+  snd.play('ratchet');
+  // His yelps build with the clamps, and he alternates between pain and a guilty thrill.
+  const cry = YELPS[clamp(Math.floor(st.tight / 25) - (Math.random() < 0.2 ? 1 : 0), 0, 3)];
+  const voiced = by > 5 || Math.random() < 0.5;
+  if (voiced) { thrilled = !word && !thrilled; st.thrill = thrilled ? 1 : 0; if (st.tight < 100) snd.play('yelp', cry, st.tight / 100, thrilled); }
   buzz(by > 5 ? 60 : 25);
   for (const c of hero.clampAt) for (let i = 0; i < 7; i++) sparks.push({ x: c.x, y: c.y, vx: rand(-420, 420), vy: rand(-460, 160), t: 0, life: rand(0.2, 0.5) });
-  if (by > 5) say(hero.chest.x, hero.chest.y - 190, word || ['Yowch!', 'Ow!', 'Yeow!', 'Gah!'][Math.random() * 4 | 0], '#ffd23c', 62);
+  if (by > 5) say(hero.chest.x, hero.chest.y - 190, word || cry, thrilled ? '#ff9a4d' : '#ffd23c', 50 + st.tight * 0.36);
   const b = $('clampBar'); b.classList.remove('jolt'); void b.offsetWidth; b.classList.add('jolt');
 }
 function onCatch(d) {

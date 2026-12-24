@@ -55,31 +55,62 @@ function hiss(type, f0, f1, q, peak, decay, delay = 0, out = sfx) {
   s.connect(f).connect(g).connect(out); s.start(t, Math.random() * 0.5); s.stop(t + decay + 0.05);
 }
 
-// "Yowch!": a buzzy voice pushed through moving vowel filters, ending in a "ch".
-function yowch(pain) {
-  const t = ac.currentTime + 0.05, len = 0.34 + pain * 0.25, up = 1 + pain * 0.45;
-  const o = ac.createOscillator(), vib = ac.createOscillator(), vg = ac.createGain(), g = ac.createGain();
-  o.type = 'sawtooth';
-  o.frequency.setValueAtTime(170 * up, t);
-  o.frequency.exponentialRampToValueAtTime(330 * up, t + len * 0.35);
-  o.frequency.exponentialRampToValueAtTime(150 * up, t + len);
-  vib.frequency.value = 9; vg.gain.value = 9 + pain * 14; vib.connect(vg).connect(o.frequency);
-  g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(1, t + 0.04);
-  g.gain.setValueAtTime(1, t + len * 0.7);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + len);
-  const formants = [[300, 820, 380, 7, 1.1], [2300, 1250, 850, 9, 0.7], [3000, 2600, 2400, 9, 0.25]];
-  for (const [a, b, c, q, amp] of formants) {
-    const f = ac.createBiquadFilter(), fg = ac.createGain();
-    f.type = 'bandpass'; f.Q.value = q; fg.gain.value = amp;
-    f.frequency.setValueAtTime(a, t);
-    f.frequency.linearRampToValueAtTime(b, t + len * 0.4);
-    f.frequency.linearRampToValueAtTime(c, t + len);
-    o.connect(f).connect(fg).connect(g);
+// ---- his voice: a buzzing throat pushed through moving vowel shapes.
+// Each word is a path through vowels: [how far through the word, vowel].
+const VOWELS = { i: [300, 2250, 3000], e: [520, 1800, 2550], a: [790, 1230, 2600], o: [500, 900, 2450], u: [350, 780, 2300] };
+const WORDS = {
+  'Ow!': { path: [[0, 'a'], [0.45, 'a'], [1, 'u']], len: 0.3 },
+  'Gah!': { path: [[0, 'e'], [0.12, 'a'], [1, 'a']], len: 0.34, start: 'g' },
+  'Yeow!': { path: [[0, 'i'], [0.2, 'e'], [0.5, 'a'], [1, 'u']], len: 0.44 },
+  'Yowch!': { path: [[0, 'i'], [0.22, 'a'], [0.6, 'a'], [1, 'u']], len: 0.46, end: 'ch' },
+  ha: { path: [[0, 'a'], [1, 'a']], len: 0.1 },
+};
+// Pitch over the word. Pain jumps up and sags with a groan; a thrill swoops up into a whoop.
+const PAIN = [[0, 1], [0.22, 1.7], [0.5, 1.5], [1, 0.72]];
+const THRILL = [[0, 1], [0.18, 1.35], [0.4, 1.15], [0.8, 2.15], [1, 2.3]];
+const HA = [[0, 1.15], [1, 0.9]];
+const along = (pts, u) => { let i = 1; while (i < pts.length - 1 && u > pts[i][0]) i++; const [a, x] = pts[i - 1], [b, y] = pts[i]; return x + (y - x) * Math.min(1, Math.max(0, (u - a) / (b - a))); };
+
+let mouth = null; // he has one mouth, so a new yelp cuts off the last one
+function say(word, power, tune, t, base, loud, out) {
+  const w = WORDS[word], thrill = tune === THRILL, len = word === 'ha' ? w.len : w.len * (thrill ? 1.25 : 1) * (0.85 + power * 0.75);
+  const N = Math.ceil(len * 120) + 2, pitch = new Float32Array(N);
+  let wob = 0;
+  for (let i = 0; i < N; i++) {
+    const u = i / (N - 1); wob = wob * 0.7 + (Math.random() - 0.5) * (thrill ? 0.02 : 0.03 + power * 0.05);
+    const vib = Math.sin(u * len * 2 * Math.PI * (thrill ? 6.5 : 9)) * (thrill ? 0.05 * Math.max(0, u - 0.6) * 2 : 0.025 * power);
+    pitch[i] = base * along(tune, u) * (1 + wob + vib);
   }
-  g.connect(sfx);
-  o.start(t); vib.start(t); o.stop(t + len + 0.05); vib.stop(t + len + 0.05);
-  hiss('bandpass', 3600, 2800, 1.5, 0.22, 0.13, len);
+  const throat = ac.createOscillator(); throat.type = 'sawtooth'; throat.frequency.setValueCurveAtTime(pitch, t, len);
+  const buzz = ac.createGain(); buzz.gain.value = 0.8; throat.connect(buzz);
+  // rasp: a wobble an octave down, the sound of a voice cracking
+  const crack = ac.createOscillator(), crackAmt = ac.createGain(); crack.type = 'triangle';
+  crack.frequency.setValueCurveAtTime(pitch.map(p => p / 2), t, len); crackAmt.gain.value = thrill ? 0.06 : 0.1 + power * 0.4; crack.connect(crackAmt).connect(buzz.gain);
+  const air = ac.createBufferSource(), airAmt = ac.createGain(); air.buffer = noiseBuf; air.loop = true; airAmt.gain.value = word === 'ha' ? 0.3 : thrill ? 0.14 : 0.1; air.connect(airAmt);
+  const env = ac.createGain(); env.gain.setValueAtTime(0.0001, t);
+  env.gain.exponentialRampToValueAtTime(loud, t + (w.start ? 0.012 : 0.03)); env.gain.setValueAtTime(loud, t + len * (thrill ? 0.87 : 0.7)); env.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  [1, 0.55, 0.28].forEach((amp, k) => {
+    const f = ac.createBiquadFilter(), g = ac.createGain(); f.type = 'bandpass'; f.Q.value = [6, 9, 11][k]; g.gain.value = amp;
+    w.path.forEach(([u, v], i) => { const hz = VOWELS[v][k] * (thrill ? 1.06 : 1); i ? f.frequency.linearRampToValueAtTime(hz, t + u * len) : f.frequency.setValueAtTime(hz, t); });
+    buzz.connect(f); airAmt.connect(f); f.connect(g).connect(env);
+  });
+  env.connect(out);
+  for (const n of [throat, crack]) { n.start(t); n.stop(t + len); } air.start(t, Math.random() * 0.5); air.stop(t + len);
+  if (w.start) hiss('bandpass', 1500, 900, 2, 0.3, 0.03, t - ac.currentTime, out);
+  if (w.end) hiss('bandpass', 3500, 2700, 1.4, 0.3, 0.14, t - ac.currentTime + len * 0.94, out);
+  return len;
+}
+// power is clamp tightness, 0 to 1. It makes him louder, higher, longer and raspier.
+function yelp(word, power, thrill) {
+  let t = ac.currentTime + 0.04;
+  if (mouth) mouth.gain.setTargetAtTime(0, ac.currentTime, 0.015);
+  mouth = ac.createGain(); mouth.connect(sfx);
+  const base = (thrill ? 150 : 135) * (1 + power * (thrill ? 0.4 : 0.6)) * (0.95 + Math.random() * 0.1), loud = 0.7 + power * 0.75;
+  t += say(word, power, thrill ? THRILL : PAIN, t, base, loud, mouth);
+  if (thrill && power > 0.45) { // breathless laugh
+    const n = power > 0.75 ? 4 : 2; t += word === 'Yowch!' ? 0.16 : 0.06;
+    for (let i = 0; i < n; i++) { say('ha', power, HA, t, base * (1.75 - i * 0.14), loud * (0.6 - i * 0.08), mouth); t += 0.15; }
+  }
 }
 
 const FX = {
@@ -97,7 +128,7 @@ const FX = {
   tick: () => tone('square', 1200, 1200, 0.05, 0.04),
   win: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone('triangle', f, f, 0.35, i === 5 ? 0.6 : 0.16, i * 0.12)),
   lose: () => { [392, 370, 349, 262].forEach((f, i) => tone('sawtooth', f, i === 3 ? 180 : f * 0.97, 0.16, i === 3 ? 0.9 : 0.26, 0.5 + i * 0.28)); FX.thunk(); },
-  yowch,
+  yelp,
 };
 export function play(name, ...args) {
   if (!ac || muted || ac.state !== 'running') return;

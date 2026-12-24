@@ -189,8 +189,9 @@ export async function createHero(canvas) {
       // pain: arch back, shake the head, tremble as the clamps bite
       if (mode !== 'dead') {
         const ow = st.ow, shake = Math.sin(time * 46) * ow;
+        if (st.thrill) root.position.y += Math.abs(Math.sin(ow * Math.PI)) * 0.09 * s; // a thrilled little hop
         spine.rotateX(-0.3 * ow + st.tight * 0.1 * (1 - ow)); spine.rotateZ(shake * 0.06);
-        head.rotateX(-0.35 * ow); head.rotateY(shake * 0.35 + Math.sin(time * 2.3) * 0.18 * (1 - ow));
+        head.rotateX((st.thrill ? -0.6 : -0.35) * ow); head.rotateY(shake * (st.thrill ? 0.1 : 0.35) + Math.sin(time * 2.3) * 0.18 * (1 - ow));
         if (st.tight > 0.6) root.position.x += Math.sin(time * 61) * 0.006 * (st.tight - 0.6) / 0.4;
         if (st.stun > 0) spine.rotateZ(Math.sin(time * 9) * 0.22);
       }
