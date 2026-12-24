@@ -28,8 +28,8 @@ To play on a phone, host the folder on any static host, such as GitHub Pages.
 | `assets/character.js` | Character model and animations (GLB as base64) |
 | `assets/*.jpg` | Loft background and character textures |
 
-## Add music
+## Music
 
-Put MP3 files in `assets/` and list them at the top of `sounds.js`. They play in order and loop:
+The songs are MP3 files in `assets/`, listed in `SONGS` at the top of `sounds.js`. The first is the default, they loop in order, and the pause screen has a button to switch. To add one:
 
-    const SONGS = ['assets/song-1.mp3', 'assets/song-2.mp3'];
+    { name: 'My song', file: 'assets/my-song.mp3' },

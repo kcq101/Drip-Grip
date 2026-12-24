@@ -105,6 +105,7 @@ function showPanel(kind) {
   $('pText').textContent = paused ? 'The roof is waiting.' : won ? `Night ${night + 1}: ${NIGHT_NOTES[Math.min(night, NIGHT_NOTES.length - 1)]}` : `He made it to night ${night}. Best score so far: ${store.score}.`;
   $('sScore').textContent = score; $('sCaught').textContent = caught; $('sStreak').textContent = bestStreak;
   $('pGo').textContent = paused ? 'Keep going' : won ? 'Next night' : `Retry night ${night}`;
+  $('song').textContent = 'Song: ' + snd.songName();
   $('pAlt').textContent = 'Start over'; $('pAlt').hidden = won;
 }
 $('start').onclick = () => { snd.unlock(); score = 0; startNight(1, 0); };
@@ -116,6 +117,7 @@ $('pGo').onclick = () => {
 };
 $('pAlt').onclick = () => { snd.unlock(); score = 0; startNight(1, 0); };
 $('sound').onclick = () => { muted = !muted; snd.unlock(); snd.setMuted(muted); $('sound').textContent = 'Sound: ' + (muted ? 'off' : 'on'); };
+$('song').onclick = () => { snd.unlock(); snd.nextSong(); $('song').textContent = 'Song: ' + snd.songName(); };
 function pause() { if (mode !== 'play') return; mode = 'pause'; drag = null; snd.stopMusic(); showPanel('pause'); }
 $('pause').onclick = pause;
 document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); snd.stopMusic(); } });
@@ -370,7 +372,7 @@ window.__test = { advance, st, startNight, get mode() { return mode; }, get drip
 
 layout();
 createHero($('gl')).then(h => {
-  hero = h; layout(); mode = 'title';
+  hero = h; layout(); mode = 'title'; snd.preload();
   st.tight = 25; st.fill = 30;
   $('load').hidden = true; $('start').hidden = false;
   if (store.score) $('best').textContent = `Best score ${store.score}, reached night ${store.night}`;

@@ -1,9 +1,12 @@
 // All sound effects are synthesised here, so there are no audio files to load.
-// To add your own music, put MP3s in assets/ and list them in SONGS; they loop in order.
-const SONGS = [];
+// Music: MP3s in assets/, listed here. The first one is the default, and they loop in order.
+const SONGS = [
+  { name: 'Kissed by a Rosé', file: 'assets/kissed-by-a-rose.mp3' },
+  { name: 'Drip Grip', file: 'assets/drip-grip.mp3' },
+];
 
 let ac = null, master, music, sfx, noiseBuf, muted = false;
-let player = null, songIndex = 0, beat = 0, nextBeat = 0, wantMusic = false;
+let player = null, songIndex = 0, playing = -1, beat = 0, nextBeat = 0, wantMusic = false;
 
 export function unlock() {
   if (!ac) {
@@ -21,6 +24,7 @@ export function unlock() {
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
   if (ac.state !== 'running') ac.resume().catch(() => {});
+  resume();
 }
 
 export function setMuted(m) {
@@ -100,12 +104,12 @@ export function play(name, ...args) {
   FX[name](...args);
 }
 
-// Stand-in tune: a tiptoeing bass line that quickens as the clamps tighten.
+// Fallback tune if the songs can't load: a tiptoeing bass line that quickens as the clamps tighten.
 const BASS = [45, 0, 52, 0, 48, 0, 52, 51, 45, 0, 52, 0, 50, 49, 48, 47];
 const LEAD = [0, 0, 0, 69, 0, 72, 0, 0, 0, 0, 71, 0, 68, 0, 0, 0];
 const hz = n => 440 * Math.pow(2, (n - 69) / 12);
 export function updateMusic(tension) {
-  if (!ac || !wantMusic || SONGS.length || ac.state !== 'running') return;
+  if (!ac || !wantMusic || (SONGS.length && !SONGS[songIndex].failed) || ac.state !== 'running') return;
   if (nextBeat < ac.currentTime - 0.3) nextBeat = ac.currentTime + 0.05;
   while (nextBeat < ac.currentTime + 0.15) {
     const d = nextBeat - ac.currentTime, b = BASS[beat % 16], l = LEAD[beat % 16];
@@ -115,14 +119,30 @@ export function updateMusic(tension) {
     beat++; nextBeat += 0.2 - tension * 0.06;
   }
 }
-export function startMusic() {
-  wantMusic = true;
-  if (!ac || !SONGS.length) return;
-  if (!player) {
-    player = new Audio(SONGS[0]);
-    ac.createMediaElementSource(player).connect(music);
-    player.addEventListener('ended', () => { songIndex = (songIndex + 1) % SONGS.length; player.src = SONGS[songIndex]; player.play().catch(() => {}); });
-  }
-  player.play().catch(() => {});
+
+// Songs are fetched whole and played from memory, which iPhones handle more reliably than streaming.
+function load(i) {
+  const s = SONGS[i];
+  return s.job || (s.job = fetch(s.file).then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); })
+    .then(b => { s.url = URL.createObjectURL(new Blob([b], { type: 'audio/mpeg' })); })
+    .catch(() => { s.job = null; s.failed = true; })
+    .then(resume));
 }
+// Starts or continues the current song. Safe to call often: phones only allow it after a touch.
+function resume() {
+  if (!ac || !wantMusic || !SONGS.length) return;
+  const s = SONGS[songIndex];
+  if (!s.url) { if (!s.job && !s.failed) load(songIndex); return; }
+  if (!player) {
+    player = new Audio(); player.preload = 'auto';
+    ac.createMediaElementSource(player).connect(music);
+    player.addEventListener('ended', nextSong);
+  }
+  if (playing !== songIndex) { player.src = s.url; playing = songIndex; }
+  if (player.paused) player.play().catch(() => {});
+}
+export function nextSong() { songIndex = (songIndex + 1) % SONGS.length; load(songIndex); startMusic(); }
+export const songName = () => SONGS.length ? SONGS[songIndex].name : '';
+export function startMusic() { wantMusic = true; resume(); }
 export function stopMusic() { wantMusic = false; if (player) player.pause(); }
+export async function preload() { for (let i = 0; i < SONGS.length; i++) await load(i); }
