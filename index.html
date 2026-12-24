@@ -28,7 +28,11 @@ button:focus-visible{outline:3px solid var(--water);outline-offset:3px}
 #game{position:relative;width:100vw;height:100vh;height:100dvh;overflow:hidden;touch-action:none;background:#120c0c}
 #game>canvas,#loft{position:absolute;pointer-events:none}
 #game>canvas{inset:0;width:100%;height:100%}
-#loft{max-width:none}
+#loft{max-width:none;width:941px;height:1672px;left:0;top:0;transform-origin:0 0}
+#game::before,#game::after{content:"";position:absolute;inset:0 0 auto;height:9%;background:#000;z-index:2;transform:translateY(-101%);transition:transform .35s;pointer-events:none}
+#game::after{inset:auto 0 0;transform:translateY(101%)}
+#game.cine::before,#game.cine::after{transform:none}
+#skip{position:absolute;inset:0;z-index:3;width:100%;background:none;display:flex;align-items:end;justify-content:center;padding:0 0 2.6%;font-size:14px;color:#fff9}
 [hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -109,6 +113,7 @@ button:focus-visible{outline:3px solid var(--water);outline-offset:3px}
   <button class="go" id="start" hidden>Grab the bucket</button>
   <p id="best"></p>
 </section>
+<button id="skip" hidden>Tap to skip</button>
 <section id="panel" class="card" hidden>
   <h2 id="pTitle"></h2>
   <p id="slogan" hidden>Make nipple clamps<br>great again</p>

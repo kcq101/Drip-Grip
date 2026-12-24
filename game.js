@@ -42,17 +42,27 @@ const game = $('game'), loft = $('loft');
 const back = $('back').getContext('2d'), front = $('front').getContext('2d');
 const view = { x0: 0, x1: 941, y0: 0, y1: 1672, k: 1, dpr: 1 };
 let hero = null;
+const base = { x0: 0, x1: 941, y0: 0, y1: 1672, k: 1, d2: 1 }, cam = { zoom: 1, x: 470, y: 836 };
 function layout() {
   const H = window.innerHeight, W = Math.min(window.innerWidth, Math.round(H * 0.62));
   game.style.width = W + 'px';
   const k = Math.max(W / 941, H / 1672);
-  view.k = k; view.x0 = 470.5 - W / 2 / k; view.x1 = 470.5 + W / 2 / k; view.y0 = 1672 - H / k; view.y1 = 1672;
+  Object.assign(base, { k, x0: 470.5 - W / 2 / k, x1: 470.5 + W / 2 / k, y0: 1672 - H / k, y1: 1672, d2: Math.min(window.devicePixelRatio || 1, 1.5) });
   view.dpr = Math.min(window.devicePixelRatio || 1, 2);
-  loft.style.cssText = `width:${941 * k}px;height:${1672 * k}px;left:${-view.x0 * k}px;top:${-view.y0 * k}px`;
-  const d2 = Math.min(view.dpr, 1.5);
-  for (const c of [back, front]) { c.canvas.width = W * d2; c.canvas.height = H * d2; c.setTransform(d2 * k, 0, 0, d2 * k, -view.x0 * d2 * k, -view.y0 * d2 * k); }
-  if (hero) hero.resize(W, H, view.dpr, view);
+  for (const c of [back, front]) { c.canvas.width = W * base.d2; c.canvas.height = H * base.d2; }
+  if (hero) hero.resize(W, H, view.dpr, base);
   $('clampFill').style.setProperty('--w', $('clampFill').parentElement.clientWidth + 'px');
+  look();
+}
+// Point the picture, both drawing layers and the 3D camera at the same window of the loft.
+function look() {
+  const w = (base.x1 - base.x0) / cam.zoom, h = (base.y1 - base.y0) / cam.zoom, k = base.k * cam.zoom;
+  view.k = k;
+  view.x0 = clamp(cam.x - w / 2, base.x0, base.x1 - w); view.x1 = view.x0 + w;
+  view.y0 = clamp(cam.y - h / 2, base.y0, base.y1 - h); view.y1 = view.y0 + h;
+  loft.style.transform = `translate(${-view.x0 * k}px,${-view.y0 * k}px) scale(${k})`;
+  for (const c of [back, front]) c.setTransform(base.d2 * k, 0, 0, base.d2 * k, -view.x0 * base.d2 * k, -view.y0 * base.d2 * k);
+  if (hero) hero.look(view);
 }
 addEventListener('resize', layout);
 
@@ -75,9 +85,62 @@ const ceilingY = x => x < 285 ? 370 + (x - 100) * 1.1 : x < 765 ? lerp(322, 274,
 function say(x, y, text, color = '#fff3e0', size = 46) { texts.push({ x, y, text, color, size, t: 0 }); }
 function buzz(p) { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} }
 
+// ---------------------------------------------------------------- the loss scene
+// Keyframes over its running time in seconds. `dead` and `breath` are times inside those two animation clips.
+const LOSS_END = 6.5, calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const LOSS = {
+  slow: [[0, 0.22], [0.7, 0.35], [0.9, 1]],
+  breath: [[0, 4.9], [0.6, 4.9], [1.3, 5.6], [2.1, 6.4], [2.4, 6.5]],
+  dead: [[0, 0.05], [2.1, 0.05], [2.45, 0.4], [3.5, 0.56], [4.1, 1.62], [5.0, 1.9], [5.55, 2.7], [5.8, 2.95]],
+  shake: [[0, 1], [0.8, 0.7], [1, 0.45], [2.1, 0.5], [2.4, 1], [3.5, 1], [3.7, 0]],
+  arch: [[0, 0], [0.12, 1], [0.7, 0.9], [1, 0], [2.4, 0], [2.7, 0.55], [3.5, 0.55], [3.9, 0]],
+  yaw: [[0, 0], [3.5, 0], [4.1, -0.3], [5.0, -0.45], [5.4, -1.15]],
+  zoom: [[0, 1], [0.25, 1.5], [0.9, 1.4], [2.1, 1.5], [2.5, 1.6], [3.5, 2.15], [3.9, 1.5], [5.0, 1.65], [5.5, 1.3], [6.5, 1]],
+  up: [[0, 430], [0.9, 430], [1.4, 330], [2.1, 330], [2.5, 450], [3.5, 470], [4.1, 290], [5.0, 300], [5.5, 90]], // camera height above his feet
+};
+const key = (pts, t) => { let i = 1; while (i < pts.length - 1 && t > pts[i][0]) i++; const [a, x] = pts[i - 1], [b, y] = pts[i], u = clamp((t - a) / (b - a), 0, 1); return x + (y - x) * u * u * (3 - 2 * u); };
+const loss = { t: 0, next: 0, clip: 'Walking', dead: 0, breath: 0, shake: 0, arch: 0, yaw: 0, bx: 0, by: 0 };
+const CUES = [
+  [0, () => { snd.play('snap'); buzz([80, 40, 200]); burst(26, 620); }],
+  [0.45, () => snd.play('clang')],
+  [0.72, () => snd.play('clang')],
+  [1.0, () => snd.play('heart')],
+  [1.45, () => { snd.play('yelp', 'Ow!', 0, false); say(hero.chest.x, hero.chest.y - 130, 'ow…', '#fff3e0', 34); }],
+  [1.75, () => snd.play('heart')],
+  [2.35, () => { snd.play('yelp', 'Yowch!', 1, false, 1.75); buzz(300); burst(20, 520); texts.push({ x: st.px, y: st.py - 665, text: 'YOWCH!', color: '#ffd23c', size: 74, t: 0, life: 1.3 }); }],
+  [2.9, () => burst(12, 420)],
+  [3.4, () => rain(-210, 0.62)], [3.6, () => rain(190, 0.6)], [3.85, () => rain(-120, 0.62)],
+  [3.95, () => { snd.play('thunk'); buzz(50); }],
+  [4.1, () => rain(250, 0.6)], [4.3, () => rain(120, 0.62)], [4.5, () => rain(-260, 0.6)],
+  [5.0, () => drips.push({ hat: 1, x: hero.hatAt.x, fy: hero.hatAt.y, sy: ceilingY(300), t: -0.3, T: 0.68, y: 0 })],
+  [5.25, () => { snd.play('lose'); buzz(120); for (let i = 0; i < 12; i++) splats.push({ x: st.px + rand(-330, 60), y: st.py, vx: rand(-160, 160), vy: rand(-240, -80), g: st.py + 14, t: 0 }); }],
+];
+function burst(n, v) { for (const c of hero.clampAt) for (let i = 0; i < n; i++) sparks.push({ x: c.x, y: c.y, vx: rand(-v, v), vy: rand(-v, v * 0.4), t: 0, life: rand(0.25, 0.7) }); }
+function rain(dx, T) { const x = clamp(st.px + dx, leftEdge(), rightEdge()); drips.push({ x, fy: st.py + rand(-10, 70), sy: ceilingY(x), t: 0, T, y: 0 }); }
+function poseLoss() {
+  const t = loss.t;
+  loss.clip = t < 0.7 ? 'Walking' : t < 2.1 ? 'Catching_Breath' : 'Dead';
+  for (const k of ['breath', 'dead', 'shake', 'arch', 'yaw']) loss[k] = key(LOSS[k], t);
+  cam.zoom = calm ? 1 : key(LOSS.zoom, t); cam.x = st.px + (t > 5 ? -150 * clamp((t - 5) * 2, 0, 1) : 0); cam.y = st.py - key(LOSS.up, t);
+  look();
+}
+function stepLoss(dt) {
+  loss.t += dt;
+  while (loss.next < CUES.length && loss.t >= CUES[loss.next][0]) CUES[loss.next++][1]();
+  if (loss.t >= LOSS_END) return endLoss();
+  poseLoss();
+}
+function endLoss() {
+  loss.t = LOSS_END; loss.next = CUES.length; endWait = 0;
+  st.px = 590; st.py = 1300; drips = []; texts = [];
+  poseLoss(); game.classList.remove('cine'); $('skip').hidden = true; showPanel('lose');
+}
+$('skip').onclick = () => { if (mode === 'lose' && loss.t < LOSS_END) { snd.hush(); endLoss(); } };
+
 function startNight(n, tight) {
   night = n; rules = nightRules(n); mode = 'play';
   Object.assign(st, { px: 470, py: 1440, vx: 0, vy: 0, fill: 0, tight, ow: 0, dump: 0, stun: 0 });
+  cam.zoom = 1; game.classList.remove('cine'); $('skip').hidden = true;
   tightStart = tight; nightStart = score;
   tx = 470; ty = 1440; left = rules.time; caught = 0; streak = 0; bestStreak = 0; warnedFull = false;
   drips = []; splats = []; puddles = []; texts = []; sparks = []; stains = []; toss = []; chunks = [];
@@ -89,13 +152,17 @@ function startNight(n, tight) {
 }
 
 function endNight(won) {
-  mode = won ? 'win' : 'lose'; endWait = won ? 0.9 : 2.2;
+  mode = won ? 'win' : 'lose'; endWait = won ? 0.9 : 1;
   drips = []; chunks = [];
   store.score = Math.max(store.score, score);
   if (won) {
     score += Math.round(100 * night + (100 - st.tight) * 2); store.score = Math.max(store.score, score); store.night = Math.max(store.night, night + 1);
     hero.pose('dance'); snd.play('win'); st.ow = 0;
-  } else { hero.pose('dead'); st.tight = 100; st.fill = 0; st.dump = 0; snd.stopMusic(); snd.play('yelp', 'Yowch!', 1, false); snd.play('lose'); buzz([80, 40, 200]); }
+  } else { 
+    hero.pose('dead'); st.tight = 100; st.fill = 0; st.dump = 0; st.stun = 0; st.vx = st.vy = 0; drag = null; texts = [];
+    Object.assign(loss, { t: 0, next: 0, bx: clamp(st.px + (st.px < 470 ? -150 : 150), base.x0 + 70, base.x1 - 70), by: Math.min(1560, st.py + 45) });
+    snd.stopMusic(); snd.hush(); game.classList.add('cine'); $('skip').hidden = false; $('hud').hidden = true; poseLoss();
+  }
   save(); hud();
 }
 function showPanel(kind) {
@@ -188,7 +255,7 @@ function spawn() {
   lastX = x; nextDrip = gap + (stream ? n * 0.13 : 0);
 }
 
-function step(dt) {
+function step(dt, realDt) {
   clock += dt;
   if (mode === 'play') {
     const kx = (keys.ArrowRight || 0) - (keys.ArrowLeft || 0), ky = (keys.ArrowDown || 0) - (keys.ArrowUp || 0);
@@ -209,23 +276,25 @@ function step(dt) {
     const gx = clamp((tx - st.px) * 11, -speed, speed), gy = clamp((ty - st.py) * 11, -speed * 0.6, speed * 0.6), f = Math.min(1, dt * lerp(20, 11, st.fill / 100));
     st.vx += (gx - st.vx) * f; st.vy += (gy - st.vy) * f;
   } else { // drift to centre stage, clear of the buttons
-    const f = Math.min(1, dt * 3.5), end = mode === 'win' || mode === 'lose'; st.vx *= 0.8; st.vy *= 0.8;
-    if (end) { st.px += ((mode === 'lose' ? 590 : 440) - st.px) * f; st.py += (1300 - st.py) * f; }
+    const f = Math.min(1, dt * 3.5); st.vx *= 0.8; st.vy *= 0.8;
+    if (mode === 'win') { st.px += (440 - st.px) * f; st.py += (1300 - st.py) * f; }
+    if (mode === 'lose' && loss.t > 0.7) { const g = Math.min(1, realDt * 2.2); st.px += (590 - st.px) * g; st.py += (1300 - st.py) * g; }
   }
   st.px += st.vx * dt; st.py += st.vy * dt;
   st.ow = Math.max(0, st.ow - dt * 1.9); st.stun = Math.max(0, st.stun - dt);
   if (st.dump > 0) { st.dump += dt / 0.6; if (st.dump > 0.35) st.fill = Math.max(0, st.fill - dt * 420); if (st.dump >= 1) { st.dump = 0; st.fill = 0; warnedFull = false; } }
 
   for (const d of drips) {
-    d.t += dt; if (d.t < 0) { d.y = d.sy; continue; }
+    d.t += dt; if (d.hat) { d.x = hero.hatAt.x; d.fy = hero.hatAt.y; }
+    if (d.t < 0) { d.y = d.sy; continue; }
     const before = d.y, u = d.t / d.T; d.y = lerp(d.sy, d.fy, u * (0.35 + 0.65 * u));
     const r = hero.rim;
     if (!d.gone && d.y >= r.y && before < r.y + 45 && Math.abs(d.x - r.x) < r.r * 1.12 + 8 && Math.abs(d.fy - st.py) < TUNE.depthReach && st.dump === 0 && mode === 'play') { d.gone = 1; onCatch(d); }
+    else if (d.hat && u >= 1) { d.gone = 1; splash(d.x, d.fy, 8); snd.play('plip'); hero.plip(); }
     else if (!d.gone && u >= 1) {
       d.gone = 1; splash(d.x, d.fy, d.small ? 5 : 9); puddle(d.x, d.fy, d.small ? 0.7 : 1); snd.play('splat');
       if (mode === 'play') tighten(d.small ? TUNE.streamTighten : TUNE.missTighten);
     }
-    if (mode !== 'play') break;
   }
   for (const c of chunks) {
     c.t += dt; if (c.t < 0) continue;
@@ -241,10 +310,10 @@ function step(dt) {
   for (const s of stains) s.r += (1 - s.r) * Math.min(1, dt * 2);
   for (const s of sparks) { s.t += dt; s.vy += 1100 * dt; s.x += s.vx * dt; s.y += s.vy * dt; }
   sparks = sparks.filter(s => s.t < s.life);
-  for (const t of texts) t.t += dt; texts = texts.filter(t => t.t < 1.1);
+  for (const t of texts) t.t += dt; texts = texts.filter(t => t.t < (t.life || 1.1));
   for (const w of toss) w.t += dt; toss = toss.filter(w => w.t < w.d + 0.55);
   if (mode === 'play' && st.tight >= 100) endNight(false);
-  if ((mode === 'win' || mode === 'lose') && endWait > 0) { endWait -= dt; if (endWait <= 0) showPanel(mode); }
+  if (mode === 'win' && endWait > 0) { endWait -= dt; if (endWait <= 0) showPanel(mode); }
 }
 function rubble(x, y) { for (let i = 0; i < 9; i++) splats.push({ x, y, vx: rand(-260, 260), vy: rand(-420, -120), g: Math.max(y + 20, st.py), t: 0, rock: rand(8, 20), a: rand(0, 6) }); }
 
@@ -292,6 +361,7 @@ function drawBack() {
   }
   for (const d of drips) { // landing marks
     const u = clamp((d.t + 0.35) / (d.T + 0.35), 0, 1); if (d.t < -0.35) continue;
+    if (d.hat) continue;
     const k = d.fy / 1440; c.fillStyle = `rgba(10,30,60,${0.25 + 0.4 * u})`; ellipse(c, d.x, d.fy, (16 + 26 * u) * k, (6 + 8 * u) * k); c.fill();
     c.strokeStyle = `rgba(140,220,255,${0.45 + 0.5 * u})`; c.lineWidth = 4; ellipse(c, d.x, d.fy, (72 - 30 * u) * k, (22 - 9 * u) * k); c.stroke();
   }
@@ -309,7 +379,7 @@ function drip(c, d) {
   drawDrop(c, d.x, d.y, d.small ? 11 : 15, 1 + clamp(d.t / d.T, 0, 1) * 0.6);
 }
 function comic(c, t) {
-  const p = Math.min(1, t.t * 9), a = t.t > 0.75 ? 1 - (t.t - 0.75) / 0.35 : 1;
+  const p = Math.min(1, t.t * 9), end = t.life || 1.1, a = t.t > end - 0.35 ? (end - t.t) / 0.35 : 1;
   c.save(); c.globalAlpha = Math.max(0, a); c.font = `${t.size * (0.6 + 0.4 * p)}px "Titan One", Rubik, sans-serif`; c.textAlign = 'center'; c.lineJoin = 'round';
   const half = c.measureText(t.text).width / 2 + 14, x = clamp(t.x, view.x0 + half, view.x1 - half);
   c.translate(x, t.y - t.t * 50); c.lineWidth = t.size * 0.2; c.strokeStyle = '#2a0d10'; c.strokeText(t.text, 0, 0); c.fillStyle = t.color; c.fillText(t.text, 0, 0); c.restore();
@@ -364,8 +434,10 @@ function hud() {
 // ---------------------------------------------------------------- loop
 let last = 0;
 function advance(dt) { // one frame of the whole game
-  if (mode !== 'pause') step(dt);
-  hero.update(mode === 'pause' ? 0.0001 : dt, clock, { ...st, fill: st.fill / 100, tight: st.tight / 100 });
+  const real = dt;
+  if (mode === 'lose' && endWait > 0) { dt *= key(LOSS.slow, loss.t); stepLoss(real); }
+  if (mode !== 'pause') step(dt, real);
+  hero.update(mode === 'pause' ? 0.0001 : dt, clock, { ...st, fill: st.fill / 100, tight: st.tight / 100, loss });
   drawBack(); drawFront(); if (!$('hud').hidden) hud();
   if (mode === 'play') snd.updateMusic(st.tight / 100);
 }
@@ -374,7 +446,7 @@ function frame(now) {
   if (!window.__hold) advance(dt);
   requestAnimationFrame(frame);
 }
-window.__test = { advance, st, startNight, get mode() { return mode; }, get drips() { return drips; }, get chunks() { return chunks; }, get left() { return left; }, get score() { return score; }, goto(x, y) { tx = x; ty = y; }, get hero() { return hero; } };
+window.__test = { advance, st, startNight, get mode() { return mode; }, get drips() { return drips; }, get chunks() { return chunks; }, get left() { return left; }, loss, get score() { return score; }, goto(x, y) { tx = x; ty = y; }, get hero() { return hero; } };
 
 layout();
 createHero($('gl')).then(h => {

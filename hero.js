@@ -73,9 +73,10 @@ export async function createHero(canvas) {
     }
     act[c.name] = mixer.clipAction(c);
   }
-  act.Dead.setLoop(THREE.LoopOnce); act.Dead.clampWhenFinished = true;
-  const weights = { Running: 0, Walking: 1, Cherish_Pop_Dance: 0, Dead: 0, Bubble_Dance: 0, Arm_Circle_Shuffle: 0 };
+  
+  const weights = { Running: 0, Walking: 1, Cherish_Pop_Dance: 0, Dead: 0, Bubble_Dance: 0, Arm_Circle_Shuffle: 0, Catching_Breath: 0 };
   for (const k in weights) { act[k].play(); act[k].setEffectiveWeight(weights[k]); }
+  act.Dead.timeScale = act.Catching_Breath.timeScale = 0; // the loss scene sets their time by hand
 
   // ---- bucket
   const steel = new THREE.MeshStandardMaterial({ color: 0xb9c3c9, metalness: 0.9, roughness: 0.32, side: THREE.DoubleSide });
@@ -163,17 +164,20 @@ export async function createHero(canvas) {
     return S.bag.pop();
   }
   const api = {
+    hatAt: { x: 0, y: 0 }, plip() { tip.w = -1.2; tip.v = 0.9; },
     get dance() { return S.dance; },
     draw: true, rim: { x: 0, y: 0, r: 60 }, chest: { x: 0, y: 0 }, clampAt: [{ x: 0, y: 0 }, { x: 0, y: 0 }], scale: 1,
     resize(w, h, dpr, view) {
       renderer.setPixelRatio(dpr); renderer.setSize(w, h, false);
+      api.look(view);
+    },
+    look(view) { // aim the camera at a window of the loft picture
       const n = 0.1 / FOCAL;
       camera.projectionMatrix.makePerspective((view.x0 - VX) * n, (view.x1 - VX) * n, (VY - view.y0) * n, (VY - view.y1) * n, 0.1, 30);
       camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     },
     pose(mode) {
       S.mode = mode;
-      if (mode === 'dead') act.Dead.reset().play();
       if (mode === 'dance') { S.dance = nextDance(); act[S.dance].reset().play(); }
     },
     // st: px, py feet position; vx, vy speed (px/s); fill 0..1; tight 0..1; ow 0..1 pain flash; dump 0..1 toss progress; stun
@@ -184,21 +188,25 @@ export async function createHero(canvas) {
       root.position.set((st.px - VX) * depth / FOCAL, 0, -depth);
       root.scale.setScalar(s);
       const speed = Math.hypot(st.vx, st.vy * 1.6), run = clamp(speed / 330, 0, 1);
-      const wantYaw = mode === 'play' ? (st.dump > 0 ? -0.55 : clamp(st.vx / 520, -1, 1) * 0.95) : mode === 'dead' ? -1.25 : 0;
-      S.yaw += (wantYaw - S.yaw) * Math.min(1, dt * 11);
+      const wantYaw = mode === 'play' ? (st.dump > 0 ? -0.55 : clamp(st.vx / 520, -1, 1) * 0.95) : mode === 'dead' ? st.loss.yaw : 0;
+      S.yaw += (wantYaw - S.yaw) * Math.min(1, dt * (mode === 'dead' ? 5 : 11));
       root.rotation.y = S.yaw;
 
-      const goal = { Running: 0, Walking: 0, Cherish_Pop_Dance: 0, Dead: 0, Bubble_Dance: 0, Arm_Circle_Shuffle: 0 };
-      if (mode === 'dead') goal.Dead = 1; else if (mode === 'dance') goal[S.dance] = 1;
+      const goal = { Running: 0, Walking: 0, Cherish_Pop_Dance: 0, Dead: 0, Bubble_Dance: 0, Arm_Circle_Shuffle: 0, Catching_Breath: 0 };
+      if (mode === 'dead') { goal[st.loss.clip] = 1; act.Dead.time = st.loss.dead; act.Catching_Breath.time = st.loss.breath; } else if (mode === 'dance') goal[S.dance] = 1;
       else { goal.Running = run; goal.Walking = 1 - run; }
-      const f = Math.min(1, dt * (mode === 'dead' ? 16 : 10));
+      const f = Math.min(1, dt * (mode === 'dead' ? 9 : 10));
       for (const k in weights) { weights[k] += (goal[k] - weights[k]) * f; act[k].setEffectiveWeight(weights[k]); }
       act.Running.timeScale = 0.75 + clamp(speed / 900, 0, 1) * 0.75;
       act.Walking.timeScale = 1.25 + st.tight * 0.5; // nervous marching on the spot
       mixer.update(dt);
 
       // pain: arch back, shake the head, tremble as the clamps bite
-      if (mode !== 'dead') {
+      if (mode === 'dead') { // shudder through the snap and the long scream
+        const j = st.loss.shake;
+        root.position.x += Math.sin(time * 63) * 0.012 * j; spine.rotateX(-0.35 * st.loss.arch); head.rotateX(-0.45 * st.loss.arch);
+        head.rotateY(Math.sin(time * 41) * 0.12 * j); spine.rotateZ(Math.sin(time * 52) * 0.03 * j);
+      } else {
         const ow = st.ow, shake = Math.sin(time * 46) * ow;
         if (st.thrill) root.position.y += Math.abs(Math.sin(ow * Math.PI)) * 0.09 * s; // a thrilled little hop
         spine.rotateX(-0.3 * ow + st.tight * 0.1 * (1 - ow)); spine.rotateZ(shake * 0.06);
@@ -219,7 +227,14 @@ export async function createHero(canvas) {
       const upright = mode === 'dance';
       bucket.position.set(lerp(upright ? 0.62 : 0.55, 0, S.hold), lerp(upright ? 0 : 0.17, hy, S.hold), lerp(0.1, hz, S.hold));
       root.localToWorld(bucket.position);
-      bucket.quaternion.copy(root.quaternion).multiply(q1.setFromEuler(new THREE.Euler(toss * 1.35, 0, S.sway * 1.2 + (1 - S.hold) * (upright ? 0 : -1.5))));
+      if (mode === 'dead') { // dropped: it bounces and rolls to a stop where it fell
+        const d = FOCAL * EYE / (st.loss.by - VY), t = st.loss.t;
+        if (t < 0.02) S.from = bucket.position.clone();
+        bucket.position.set((st.loss.bx - VX) * d / FOCAL, 0.17 * s, -d);
+        if (S.from) bucket.position.lerpVectors(S.from, bucket.position.clone(), Math.min(1, t / 0.45));
+        if (t > 0.45) bucket.position.y += Math.abs(Math.sin((t - 0.45) * 9)) * 0.2 * Math.exp(-(t - 0.45) * 4);
+      }
+      bucket.quaternion.copy(mode === 'dead' ? q2.identity() : root.quaternion).multiply(q1.setFromEuler(new THREE.Euler(toss * 1.35, 0, S.sway * 1.2 + (1 - S.hold) * (upright ? 0 : -1.5))));
       bucket.scale.setScalar(s);
       water.visible = st.fill > 0.02;
       const wl = 0.03 + st.fill * 0.255; water.position.y = wl; water.scale.setScalar(lerp(R0, R1, wl / BH) - 0.004);
@@ -245,7 +260,7 @@ export async function createHero(canvas) {
         const bite = c.bite, jitter = st.ow * Math.sin(time * 70 + i * 2) * 0.12;
         c.g.quaternion.copy(cq).multiply(q1.setFromEuler(new THREE.Euler(lerp(0.75, 0.22, bite) + jitter, side * lerp(0.4, 0.2, bite), side * 1.15)));
         c.g.position.copy(a1).add(a2.set(0, 0, -0.012 * s).applyQuaternion(cq));
-        c.g.scale.setScalar(1.3 * s);
+        c.g.scale.setScalar(1.3 * s * (mode === 'dead' ? 1 + 0.55 * Math.exp(-st.loss.t * 2.2) : 1));
         const open = lerp(0.44, 0.02, bite);
         c.halves[0].rotation.x = open; c.halves[1].rotation.x = -open;
         c.g.updateMatrixWorld(true);
@@ -276,6 +291,7 @@ export async function createHero(canvas) {
       tip.v += ((-dvx - tip.x) * 120 - tip.v * 7) * h2; tip.x = clamp(tip.x + tip.v * h2, -0.06, 0.05);
       tip.w += ((Math.sin(time * 15) * 0.012 * run + st.ow * 0.03 - tip.y) * 160 - tip.w * 9) * h2; tip.y = clamp(tip.y + tip.w * h2, -0.015, 0.04);
       hat.userData.swing(tip.x, tip.y, Math.abs(tip.x) * -0.3);
+      const ha = toLoft(hat.localToWorld(a1.set(0, 0.09, 0))); api.hatAt.x = ha.x; api.hatAt.y = ha.y;
       const c = toLoft(chest.getWorldPosition(a1)); api.chest.x = c.x; api.chest.y = c.y;
       if (api.draw) renderer.render(scene, camera);
     },

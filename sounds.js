@@ -72,8 +72,8 @@ const HA = [[0, 1.15], [1, 0.9]];
 const along = (pts, u) => { let i = 1; while (i < pts.length - 1 && u > pts[i][0]) i++; const [a, x] = pts[i - 1], [b, y] = pts[i]; return x + (y - x) * Math.min(1, Math.max(0, (u - a) / (b - a))); };
 
 let mouth = null; // he has one mouth, so a new yelp cuts off the last one
-function say(word, power, tune, t, base, loud, out) {
-  const w = WORDS[word], thrill = tune === THRILL, len = word === 'ha' ? w.len : w.len * (thrill ? 1.25 : 1) * (0.85 + power * 0.75);
+function say(word, power, tune, t, base, loud, out, stretch = 1) {
+  const w = WORDS[word], thrill = tune === THRILL, len = word === 'ha' ? w.len : w.len * (thrill ? 1.25 : 1) * (0.85 + power * 0.75) * stretch;
   const N = Math.ceil(len * 120) + 2, pitch = new Float32Array(N);
   let wob = 0;
   for (let i = 0; i < N; i++) {
@@ -101,12 +101,12 @@ function say(word, power, tune, t, base, loud, out) {
   return len;
 }
 // power is clamp tightness, 0 to 1. It makes him louder, higher, longer and raspier.
-function yelp(word, power, thrill) {
+function yelp(word, power, thrill, stretch = 1) {
   let t = ac.currentTime + 0.04;
   if (mouth) mouth.gain.setTargetAtTime(0, ac.currentTime, 0.015);
   mouth = ac.createGain(); mouth.connect(sfx);
   const base = (thrill ? 150 : 135) * (1 + power * (thrill ? 0.4 : 0.6)) * (0.95 + Math.random() * 0.1), loud = 0.7 + power * 0.75;
-  t += say(word, power, thrill ? THRILL : PAIN, t, base, loud, mouth);
+  t += say(word, power, thrill ? THRILL : PAIN, t, base, loud, mouth, stretch);
   if (thrill && power > 0.45) { // breathless laugh
     const n = power > 0.75 ? 4 : 2; t += word === 'Yowch!' ? 0.16 : 0.06;
     for (let i = 0; i < n; i++) { say('ha', power, HA, t, base * (1.75 - i * 0.14), loud * (0.6 - i * 0.08), mouth); t += 0.15; }
@@ -129,6 +129,10 @@ const FX = {
   win: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone('triangle', f, f, 0.35, i === 5 ? 0.6 : 0.16, i * 0.12)),
   lose: () => { [392, 370, 349, 262].forEach((f, i) => tone('sawtooth', f, i === 3 ? 180 : f * 0.97, 0.16, i === 3 ? 0.9 : 0.26, 0.5 + i * 0.28)); FX.thunk(); },
   yelp,
+  snap: () => { hiss('bandpass', 3200, 900, 1.2, 1, 0.12); tone('square', 520, 90, 0.3, 0.18); tone('sine', 120, 38, 1, 0.7); tone('triangle', 2900, 2700, 0.14, 0.9, 0.02); },
+  clang: () => { [610, 973, 1487, 2210].forEach((f, i) => tone('triangle', f, f * 0.985, 0.2 / (i + 1), 0.7 - i * 0.1)); hiss('bandpass', 2000, 1200, 2, 0.4, 0.06); },
+  heart: () => { tone('sine', 78, 42, 0.9, 0.16); tone('sine', 66, 38, 0.7, 0.18, 0.2); },
+  plip: () => { tone('sine', 900, 1900, 0.3, 0.08); tone('sine', 1300, 2500, 0.12, 0.07, 0.1); },
 };
 export function play(name, ...args) {
   if (!ac || muted || ac.state !== 'running') return;
@@ -177,3 +181,4 @@ export const songName = () => SONGS.length ? SONGS[songIndex].name : '';
 export function startMusic() { wantMusic = true; resume(); }
 export function stopMusic() { wantMusic = false; if (player) player.pause(); }
 export async function preload() { for (let i = 0; i < SONGS.length; i++) await load(i); }
+export function hush() { if (mouth) mouth.gain.setTargetAtTime(0, ac.currentTime, 0.02); }
